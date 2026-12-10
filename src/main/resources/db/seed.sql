@@ -29,9 +29,9 @@ INSERT INTO listings (agent_id, type, title, price, available_count, status) VAL
 (2, 'FLIGHT', 'NY to London - Direct', 800.00, 50, 'APPROVED'),
 (3, 'FLIGHT', 'Chicago to Denver', 200.00, 30, 'APPROVED');
 
-INSERT INTO flight_details (listing_id, origin, destination, departure_time) VALUES 
-(5, 'New York', 'London', '2026-11-01 18:00:00'),
-(6, 'Chicago', 'Denver', '2026-11-05 09:30:00');
+INSERT INTO flight_details (listing_id, airline_name, flight_number, origin, destination, departure_time, arrival_time) VALUES 
+(5, 'Global Air', 'GA-500', 'New York', 'London', '2026-11-01 18:00:00', '2026-11-01 21:00:00'),
+(6, 'Global Air', 'GA-600', 'Chicago', 'Denver', '2026-11-05 09:30:00', '2026-11-05 12:30:00');
 
 -- 2 APPROVED cars
 INSERT INTO listings (agent_id, type, title, price, available_count, status) VALUES 

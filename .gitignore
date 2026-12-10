@@ -43,8 +43,19 @@ buildNumber.properties
 .project
 .settings/
 
-# Security (ignore DB credentials)
+# Local Maven installation (kept locally if needed, excluded from Git)
+apache-maven-3.9.6/
+
+# Security and environment files (ignore DB credentials and secrets)
 db.properties
+.env
+.env.*
+
+# Temporary and backup files
+logs/
+*.bak
+*.tmp
+*~
 
 # OS generated files
 .DS_Store

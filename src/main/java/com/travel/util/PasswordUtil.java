@@ -7,12 +7,17 @@ import java.security.SecureRandom;
 import java.security.spec.InvalidKeySpecException;
 import java.util.Base64;
 
+/** Hashes and verifies passwords using salted PBKDF2-HMAC-SHA256. */
 public class PasswordUtil {
     private static final int ITERATIONS = 10000;
     private static final int KEY_LENGTH = 256;
     private static final String ALGORITHM = "PBKDF2WithHmacSHA256";
 
     public static String hashPassword(String password) {
+        if (password == null || password.isEmpty()) {
+            throw new IllegalArgumentException("Password must not be empty.");
+        }
+        // Generate a unique 16-byte random salt per password
         byte[] salt = new byte[16];
         new SecureRandom().nextBytes(salt);
         byte[] hash = hash(password.toCharArray(), salt);
@@ -20,12 +25,20 @@ public class PasswordUtil {
     }
 
     public static boolean verifyPassword(String password, String storedHash) {
+        if (password == null || storedHash == null) return false;
         String[] parts = storedHash.split(":");
         if (parts.length != 2) return false;
-        byte[] salt = Base64.getDecoder().decode(parts[0]);
-        byte[] hash = Base64.getDecoder().decode(parts[1]);
+        byte[] salt;
+        byte[] hash;
+        try {
+            salt = Base64.getDecoder().decode(parts[0]);
+            hash = Base64.getDecoder().decode(parts[1]);
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
         byte[] testHash = hash(password.toCharArray(), salt);
-        
+
+        // Compare all bytes in constant time to prevent timing attacks
         if (hash.length != testHash.length) return false;
         int diff = 0;
         for (int i = 0; i < hash.length; i++) {

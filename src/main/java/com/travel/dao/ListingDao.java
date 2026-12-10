@@ -1,18 +1,29 @@
 package com.travel.dao;
 
+import com.travel.exception.DataAccessException;
 import com.travel.model.*;
 import com.travel.util.DBConnection;
-import com.travel.exception.DataAccessException;
 
 import java.sql.*;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
-/** DAO for Listing entities. Handles polymorphism by querying details tables. */
+/** DAO for Listing entities. Handles polymorphism across Hotel, Flight, and Car details tables. */
 public class ListingDao implements Repository<Listing> {
+
+    private static final String BASE_SELECT =
+        "SELECT l.*, f.airline_name, f.flight_number, f.origin, f.destination, f.departure_time, f.arrival_time, " +
+        "h.city as h_city, c.pickup_city, c.car_type " +
+        "FROM listings l " +
+        "LEFT JOIN flight_details f ON l.id = f.listing_id " +
+        "LEFT JOIN hotel_details h ON l.id = h.listing_id " +
+        "LEFT JOIN car_details c ON l.id = c.listing_id ";
 
     @Override
     public void save(Listing listing) {
+        // Insert base listing and type-specific details atomically in one transaction
         String sql = "INSERT INTO listings (agent_id, type, title, price, available_count, status) VALUES (?, ?, ?, ?, ?, ?)";
         try (Connection conn = DBConnection.getConnection()) {
             conn.setAutoCommit(false);
@@ -53,12 +64,20 @@ public class ListingDao implements Repository<Listing> {
     private void saveDetails(Connection conn, Listing listing, ListingType type) throws SQLException {
         if (type == ListingType.FLIGHT) {
             FlightListing fl = (FlightListing) listing;
-            String sql = "INSERT INTO flight_details (listing_id, origin, destination, departure_time) VALUES (?, ?, ?, ?)";
+            String sql = "INSERT INTO flight_details (listing_id, airline_name, flight_number, origin, destination, departure_time, arrival_time) " +
+                         "VALUES (?, ?, ?, ?, ?, ?, ?)";
             try (PreparedStatement stmt = conn.prepareStatement(sql)) {
                 stmt.setInt(1, fl.getId());
-                stmt.setString(2, fl.getOrigin());
-                stmt.setString(3, fl.getDestination());
-                stmt.setTimestamp(4, Timestamp.valueOf(fl.getDepartureTime()));
+                stmt.setString(2, fl.getAirlineName() != null ? fl.getAirlineName() : "");
+                stmt.setString(3, fl.getFlightNumber() != null ? fl.getFlightNumber() : "");
+                stmt.setString(4, fl.getOrigin());
+                stmt.setString(5, fl.getDestination());
+                stmt.setTimestamp(6, Timestamp.valueOf(fl.getDepartureTime()));
+                if (fl.getArrivalTime() != null) {
+                    stmt.setTimestamp(7, Timestamp.valueOf(fl.getArrivalTime()));
+                } else {
+                    stmt.setNull(7, Types.TIMESTAMP);
+                }
                 stmt.executeUpdate();
             }
         } else if (type == ListingType.HOTEL) {
@@ -83,12 +102,7 @@ public class ListingDao implements Repository<Listing> {
 
     @Override
     public Listing findById(int id) {
-        String sql = "SELECT l.*, f.origin, f.destination, f.departure_time, h.city as h_city, c.pickup_city, c.car_type " +
-                     "FROM listings l " +
-                     "LEFT JOIN flight_details f ON l.id = f.listing_id " +
-                     "LEFT JOIN hotel_details h ON l.id = h.listing_id " +
-                     "LEFT JOIN car_details c ON l.id = c.listing_id " +
-                     "WHERE l.id = ?";
+        String sql = BASE_SELECT + "WHERE l.id = ?";
         try (Connection conn = DBConnection.getConnection();
              PreparedStatement stmt = conn.prepareStatement(sql)) {
             stmt.setInt(1, id);
@@ -103,20 +117,11 @@ public class ListingDao implements Repository<Listing> {
 
     @Override
     public List<Listing> findAll() {
-        return findListings("SELECT l.*, f.origin, f.destination, f.departure_time, h.city as h_city, c.pickup_city, c.car_type " +
-                            "FROM listings l " +
-                            "LEFT JOIN flight_details f ON l.id = f.listing_id " +
-                            "LEFT JOIN hotel_details h ON l.id = h.listing_id " +
-                            "LEFT JOIN car_details c ON l.id = c.listing_id");
+        return findListings(BASE_SELECT);
     }
 
     public List<Listing> findByAgent(int agentId) {
-        String sql = "SELECT l.*, f.origin, f.destination, f.departure_time, h.city as h_city, c.pickup_city, c.car_type " +
-                     "FROM listings l " +
-                     "LEFT JOIN flight_details f ON l.id = f.listing_id " +
-                     "LEFT JOIN hotel_details h ON l.id = h.listing_id " +
-                     "LEFT JOIN car_details c ON l.id = c.listing_id " +
-                     "WHERE l.agent_id = ?";
+        String sql = BASE_SELECT + "WHERE l.agent_id = ? ORDER BY l.id DESC";
         List<Listing> listings = new ArrayList<>();
         try (Connection conn = DBConnection.getConnection();
              PreparedStatement stmt = conn.prepareStatement(sql)) {
@@ -130,13 +135,87 @@ public class ListingDao implements Repository<Listing> {
         return listings;
     }
 
+    public List<Listing> findByAgentFiltered(int agentId, String keyword, ListingType typeFilter, ListingStatus statusFilter) {
+        return findFiltered(agentId, keyword, typeFilter, statusFilter);
+    }
+
+    public List<Listing> findAllFiltered(String keyword, ListingType typeFilter, ListingStatus statusFilter) {
+        return findFiltered(null, keyword, typeFilter, statusFilter);
+    }
+
+    private List<Listing> findFiltered(Integer agentId, String keyword, ListingType typeFilter, ListingStatus statusFilter) {
+        StringBuilder sql = new StringBuilder(BASE_SELECT).append("WHERE 1=1 ");
+        List<Object> params = new ArrayList<>();
+
+        if (agentId != null) {
+            sql.append("AND l.agent_id = ? ");
+            params.add(agentId);
+        }
+
+        if (keyword != null && !keyword.trim().isEmpty()) {
+            String kw = "%" + DBConnection.escapeLike(keyword.trim()) + "%";
+            sql.append("AND (LOWER(l.title) LIKE LOWER(?) ESCAPE '\\\\' OR LOWER(h.city) LIKE LOWER(?) ESCAPE '\\\\' " +
+                       "OR LOWER(f.airline_name) LIKE LOWER(?) ESCAPE '\\\\' OR LOWER(f.flight_number) LIKE LOWER(?) ESCAPE '\\\\' " +
+                       "OR LOWER(f.origin) LIKE LOWER(?) ESCAPE '\\\\' OR LOWER(f.destination) LIKE LOWER(?) ESCAPE '\\\\' " +
+                       "OR LOWER(c.pickup_city) LIKE LOWER(?) ESCAPE '\\\\' OR LOWER(c.car_type) LIKE LOWER(?) ESCAPE '\\\\') ");
+            for (int i = 0; i < 8; i++) params.add(kw);
+        }
+        if (typeFilter != null) {
+            sql.append("AND l.type = ? ");
+            params.add(typeFilter.name());
+        }
+        if (statusFilter != null) {
+            sql.append("AND l.status = ? ");
+            params.add(statusFilter.name());
+        }
+        sql.append("ORDER BY (l.status = 'PENDING') DESC, l.id DESC");
+
+        List<Listing> listings = new ArrayList<>();
+        try (Connection conn = DBConnection.getConnection();
+             PreparedStatement stmt = conn.prepareStatement(sql.toString())) {
+            for (int i = 0; i < params.size(); i++) {
+                Object p = params.get(i);
+                if (p instanceof Integer val) stmt.setInt(i + 1, val);
+                else stmt.setString(i + 1, p.toString());
+            }
+            try (ResultSet rs = stmt.executeQuery()) {
+                while (rs.next()) listings.add(mapListing(rs));
+            }
+        } catch (SQLException e) {
+            throw new DataAccessException("Error finding filtered listings", e);
+        }
+        return listings;
+    }
+
+    public void updateAgentFields(int listingId, int agentId, String title, double price, int availableCount) {
+        String sql = "UPDATE listings SET title = ?, price = ?, available_count = ? WHERE id = ? AND agent_id = ?";
+        try (Connection conn = DBConnection.getConnection();
+             PreparedStatement stmt = conn.prepareStatement(sql)) {
+            stmt.setString(1, title);
+            stmt.setDouble(2, price);
+            stmt.setInt(3, availableCount);
+            stmt.setInt(4, listingId);
+            stmt.setInt(5, agentId);
+            stmt.executeUpdate();
+        } catch (SQLException e) {
+            throw new DataAccessException("Error updating agent listing", e);
+        }
+    }
+
+    public void deleteByAgent(int listingId, int agentId) {
+        String sql = "DELETE FROM listings WHERE id = ? AND agent_id = ?";
+        try (Connection conn = DBConnection.getConnection();
+             PreparedStatement stmt = conn.prepareStatement(sql)) {
+            stmt.setInt(1, listingId);
+            stmt.setInt(2, agentId);
+            stmt.executeUpdate();
+        } catch (SQLException e) {
+            throw new DataAccessException("Error deleting agent listing", e);
+        }
+    }
+
     public List<Listing> findByStatus(ListingStatus status) {
-        String sql = "SELECT l.*, f.origin, f.destination, f.departure_time, h.city as h_city, c.pickup_city, c.car_type " +
-                     "FROM listings l " +
-                     "LEFT JOIN flight_details f ON l.id = f.listing_id " +
-                     "LEFT JOIN hotel_details h ON l.id = h.listing_id " +
-                     "LEFT JOIN car_details c ON l.id = c.listing_id " +
-                     "WHERE l.status = ?";
+        String sql = BASE_SELECT + "WHERE l.status = ? ORDER BY l.id DESC";
         List<Listing> listings = new ArrayList<>();
         try (Connection conn = DBConnection.getConnection();
              PreparedStatement stmt = conn.prepareStatement(sql)) {
@@ -151,12 +230,7 @@ public class ListingDao implements Repository<Listing> {
     }
 
     public List<Listing> findByTypeAndStatus(ListingType type, ListingStatus status) {
-        String sql = "SELECT l.*, f.origin, f.destination, f.departure_time, h.city as h_city, c.pickup_city, c.car_type " +
-                     "FROM listings l " +
-                     "LEFT JOIN flight_details f ON l.id = f.listing_id " +
-                     "LEFT JOIN hotel_details h ON l.id = h.listing_id " +
-                     "LEFT JOIN car_details c ON l.id = c.listing_id " +
-                     "WHERE l.type = ? AND l.status = ?";
+        String sql = BASE_SELECT + "WHERE l.type = ? AND l.status = ?";
         List<Listing> listings = new ArrayList<>();
         try (Connection conn = DBConnection.getConnection();
              PreparedStatement stmt = conn.prepareStatement(sql)) {
@@ -172,14 +246,15 @@ public class ListingDao implements Repository<Listing> {
     }
 
     public List<Listing> searchApproved(ListingType type, String keyword) {
-        String kw = "%" + keyword + "%";
-        String sql = "SELECT l.*, f.origin, f.destination, f.departure_time, h.city as h_city, c.pickup_city, c.car_type " +
-                     "FROM listings l " +
-                     "LEFT JOIN flight_details f ON l.id = f.listing_id " +
-                     "LEFT JOIN hotel_details h ON l.id = h.listing_id " +
-                     "LEFT JOIN car_details c ON l.id = c.listing_id " +
+        if (type == null || keyword == null || keyword.trim().isEmpty()) {
+            return new ArrayList<>();
+        }
+        String kw = "%" + DBConnection.escapeLike(keyword.trim()) + "%";
+        String sql = BASE_SELECT +
                      "WHERE l.type = ? AND l.status = 'APPROVED' AND (" +
-                     "l.title LIKE ? OR f.origin LIKE ? OR f.destination LIKE ? OR h.city LIKE ? OR c.pickup_city LIKE ?)";
+                     "l.title LIKE ? ESCAPE '\\\\' OR f.airline_name LIKE ? ESCAPE '\\\\' OR f.flight_number LIKE ? ESCAPE '\\\\' " +
+                     "OR f.origin LIKE ? ESCAPE '\\\\' OR f.destination LIKE ? ESCAPE '\\\\' OR h.city LIKE ? ESCAPE '\\\\' " +
+                     "OR c.pickup_city LIKE ? ESCAPE '\\\\' OR c.car_type LIKE ? ESCAPE '\\\\')";
         List<Listing> listings = new ArrayList<>();
         try (Connection conn = DBConnection.getConnection();
              PreparedStatement stmt = conn.prepareStatement(sql)) {
@@ -189,6 +264,9 @@ public class ListingDao implements Repository<Listing> {
             stmt.setString(4, kw);
             stmt.setString(5, kw);
             stmt.setString(6, kw);
+            stmt.setString(7, kw);
+            stmt.setString(8, kw);
+            stmt.setString(9, kw);
             try (ResultSet rs = stmt.executeQuery()) {
                 while (rs.next()) listings.add(mapListing(rs));
             }
@@ -196,6 +274,89 @@ public class ListingDao implements Repository<Listing> {
             throw new DataAccessException("Error searching approved listings", e);
         }
         return listings;
+    }
+
+    /** Searches approved flights optionally filtered by origin, destination, and departure date. */
+    public List<FlightListing> searchApprovedFlights(String origin, String destination, LocalDate departureDate) {
+        StringBuilder sql = new StringBuilder(BASE_SELECT)
+            .append("WHERE l.type = 'FLIGHT' AND l.status = 'APPROVED' ");
+
+        List<Object> params = new ArrayList<>();
+        if (origin != null && !origin.trim().isEmpty()) {
+            sql.append("AND LOWER(f.origin) LIKE LOWER(?) ESCAPE '\\\\' ");
+            params.add("%" + DBConnection.escapeLike(origin.trim()) + "%");
+        }
+        if (destination != null && !destination.trim().isEmpty()) {
+            sql.append("AND LOWER(f.destination) LIKE LOWER(?) ESCAPE '\\\\' ");
+            params.add("%" + DBConnection.escapeLike(destination.trim()) + "%");
+        }
+        if (departureDate != null) {
+            sql.append("AND DATE(f.departure_time) = ? ");
+            params.add(Date.valueOf(departureDate));
+        } else {
+            sql.append("AND f.departure_time >= NOW() ");
+        }
+        sql.append("ORDER BY f.departure_time ASC");
+
+        List<FlightListing> flights = new ArrayList<>();
+        try (Connection conn = DBConnection.getConnection();
+             PreparedStatement stmt = conn.prepareStatement(sql.toString())) {
+            for (int i = 0; i < params.size(); i++) {
+                Object p = params.get(i);
+                if (p instanceof Date d) {
+                    stmt.setDate(i + 1, d);
+                } else {
+                    stmt.setString(i + 1, p.toString());
+                }
+            }
+            try (ResultSet rs = stmt.executeQuery()) {
+                while (rs.next()) {
+                    Listing mapped = mapListing(rs);
+                    if (mapped instanceof FlightListing fl) {
+                        flights.add(fl);
+                    }
+                }
+            }
+        } catch (SQLException e) {
+            throw new DataAccessException("Error searching approved flights", e);
+        }
+        return flights;
+    }
+
+    /** Searches approved rental cars optionally filtered by pickup city and car type. */
+    public List<CarListing> searchApprovedCars(String pickupCity, String carType) {
+        StringBuilder sql = new StringBuilder(BASE_SELECT)
+            .append("WHERE l.type = 'CAR' AND l.status = 'APPROVED' ");
+
+        List<String> params = new ArrayList<>();
+        if (pickupCity != null && !pickupCity.trim().isEmpty()) {
+            sql.append("AND LOWER(c.pickup_city) LIKE LOWER(?) ESCAPE '\\\\' ");
+            params.add("%" + DBConnection.escapeLike(pickupCity.trim()) + "%");
+        }
+        if (carType != null && !carType.trim().isEmpty()) {
+            sql.append("AND LOWER(c.car_type) LIKE LOWER(?) ESCAPE '\\\\' ");
+            params.add("%" + DBConnection.escapeLike(carType.trim()) + "%");
+        }
+        sql.append("ORDER BY l.price ASC, l.id DESC");
+
+        List<CarListing> cars = new ArrayList<>();
+        try (Connection conn = DBConnection.getConnection();
+             PreparedStatement stmt = conn.prepareStatement(sql.toString())) {
+            for (int i = 0; i < params.size(); i++) {
+                stmt.setString(i + 1, params.get(i));
+            }
+            try (ResultSet rs = stmt.executeQuery()) {
+                while (rs.next()) {
+                    Listing mapped = mapListing(rs);
+                    if (mapped instanceof CarListing cl) {
+                        cars.add(cl);
+                    }
+                }
+            }
+        } catch (SQLException e) {
+            throw new DataAccessException("Error searching approved rental cars", e);
+        }
+        return cars;
     }
 
     @Override
@@ -226,6 +387,7 @@ public class ListingDao implements Repository<Listing> {
         }
     }
 
+    // Decrement availability inside an active booking transaction
     public void decreaseAvailability(int id, Connection conn) throws SQLException {
         String sql = "UPDATE listings SET available_count = available_count - 1 WHERE id = ? AND available_count > 0";
         try (PreparedStatement stmt = conn.prepareStatement(sql)) {
@@ -235,21 +397,19 @@ public class ListingDao implements Repository<Listing> {
         }
     }
 
+    // Restore availability when a booking is cancelled
     public void increaseAvailability(int id, Connection conn) throws SQLException {
         String sql = "UPDATE listings SET available_count = available_count + 1 WHERE id = ?";
         try (PreparedStatement stmt = conn.prepareStatement(sql)) {
             stmt.setInt(1, id);
-            stmt.executeUpdate();
+            int rows = stmt.executeUpdate();
+            if (rows == 0) throw new SQLException("Listing not found for availability restore");
         }
     }
 
+    // Lock the listing row with FOR UPDATE so concurrent requests cannot overbook
     public Listing findByIdForUpdate(int id, Connection conn) throws SQLException {
-        String sql = "SELECT l.*, f.origin, f.destination, f.departure_time, h.city as h_city, c.pickup_city, c.car_type " +
-                     "FROM listings l " +
-                     "LEFT JOIN flight_details f ON l.id = f.listing_id " +
-                     "LEFT JOIN hotel_details h ON l.id = h.listing_id " +
-                     "LEFT JOIN car_details c ON l.id = c.listing_id " +
-                     "WHERE l.id = ? FOR UPDATE";
+        String sql = BASE_SELECT + "WHERE l.id = ? FOR UPDATE";
         try (PreparedStatement stmt = conn.prepareStatement(sql)) {
             stmt.setInt(1, id);
             try (ResultSet rs = stmt.executeQuery()) {
@@ -261,7 +421,7 @@ public class ListingDao implements Repository<Listing> {
 
     @Override
     public void delete(int id) {
-        String sql = "DELETE FROM listings WHERE id = ?"; 
+        String sql = "DELETE FROM listings WHERE id = ?";
         try (Connection conn = DBConnection.getConnection();
              PreparedStatement stmt = conn.prepareStatement(sql)) {
             stmt.setInt(1, id);
@@ -295,8 +455,18 @@ public class ListingDao implements Repository<Listing> {
         ListingStatus status = ListingStatus.valueOf(rs.getString("status"));
 
         if (type == ListingType.FLIGHT) {
-            return new FlightListing(id, agentId, title, price, count, status, 
-                rs.getString("origin"), rs.getString("destination"), rs.getTimestamp("departure_time").toLocalDateTime());
+            Timestamp depTs = rs.getTimestamp("departure_time");
+            Timestamp arrTs = rs.getTimestamp("arrival_time");
+            LocalDateTime dep = depTs != null ? depTs.toLocalDateTime() : null;
+            LocalDateTime arr = arrTs != null ? arrTs.toLocalDateTime() : null;
+            return new FlightListing(
+                id, agentId, title, price, count, status,
+                rs.getString("airline_name"),
+                rs.getString("flight_number"),
+                rs.getString("origin"),
+                rs.getString("destination"),
+                dep, arr
+            );
         } else if (type == ListingType.HOTEL) {
             return new HotelListing(id, agentId, title, price, count, status, rs.getString("h_city"));
         } else if (type == ListingType.CAR) {

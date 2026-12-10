@@ -10,6 +10,7 @@ public abstract class User {
     private String email;
     private String passwordHash;
     private Role role;
+    private boolean active = true;
 
     public User() {}
     public User(int id, String name, String email, String passwordHash, Role role) {
@@ -30,6 +31,8 @@ public abstract class User {
     public void setPasswordHash(String passwordHash) { this.passwordHash = passwordHash; }
     public Role getRole() { return role; }
     public void setRole(Role role) { this.role = role; }
+    public boolean isActive() { return active; }
+    public void setActive(boolean active) { this.active = active; }
 
     @Override
     public String toString() {

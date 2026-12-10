@@ -1,333 +1,166 @@
-# 1. Online Travel Booking Platform
-A comprehensive web-based platform to facilitate seamless travel arrangements connecting travelers and agents.
-*Java Programming Project, Review 1 (Topic 32)*
+# Online Travel Booking Platform
 
-## 2. Team ThiccStack
-| Member Name | Roll Number |
+A full-stack Java web application built with Jakarta Servlets, JSP/JSTL, JDBC, and MySQL. It provides a multi-role travel reservation and management portal for **Travelers**, **Travel Agents**, and **Administrators**, supporting hotel, flight, and rental car bookings, custom trip itineraries, curated travel packages, and AJAX-based in-app messaging.
+
+Submitted for **Java Programming (Review 2)** — School of Computer Science and Engineering, Galgotias University (Batch 2029).
+
+## Team ThiccStack
+
+| Member Name | Admission Number |
 |---|---|
 | Harshit Jha | 25SCSE1011116 |
-| Anand Kumar Yadav | 25SCSE1010142 |
+| Anand Kumar | 25SCSE1010142 |
 | Aryan Yadav | 25SCSE1010769 |
-| Shibu Kumar | 25SCSE1011027 |
+| Shibu Kumar Yadav | 25SCSE1011027 |
 
-## 3. Overview and User Roles
-The platform centralizes travel booking, allowing seamless interactions between three user types:
+---
 
-| Role | Description |
-|---|---|
-| Admin | Oversees the platform, manages system settings, and approves/rejects new listings submitted by agents. |
-| Travel Agent | Creates and manages listings for hotels, flights, and cars, and monitors their pending/approved status. |
-| Traveler | Browses approved listings, searches by keyword, makes bookings, and views booking history. |
+## Objectives
 
-## 4. Features
-| Working Now | Planned for Review 2 |
-|---|---|
-| Secure Login & Registration | Complete integration of Flights and Cars searches |
-| Role-based Dashboards (AuthFilter) | Custom Itineraries (bundling hotel + flight + car) |
-| Hotel Listing Creation (Agent) | In-app Messaging System between travelers and agents |
-| Listing Approval Workflow (Admin) | Full-featured analytics on Agent/Admin dashboards |
-| Hotel Search & Booking (Traveler) | Broader JUnit test coverage |
-| Database Transactions (Commit/Rollback) | Extra feature implementation |
+- Build a clean MVC web application in Java 17 using Jakarta Servlet API 6.0 and JDBC without heavyweight external frameworks.
+- Ensure transactional consistency during bookings and cancellations using single-connection JDBC transactions (`FOR UPDATE` row locks and explicit rollbacks).
+- Protect user data and workflows with salted PBKDF2 password hashing, per-session CSRF tokens, XSS output escaping, parameterized SQL queries, and strict role-based access control.
+- Demonstrate end-to-end multi-role operations across Traveler, Travel Agent, and Administrator portals backed by a normalized MySQL schema.
 
-## 5. Technology Stack
-- Java 17
-- Jakarta Servlets and JSP
-- JDBC
-- MySQL
-- Maven
-- Tomcat 10.1 via Cargo
-- JUnit 5
+---
 
-## 6. Architecture
-Browser ➔ Servlets and AuthFilter ➔ Services ➔ DAOs ➔ MySQL
+## Technology Stack
 
-## 7. Design Diagrams
+- **Language & Runtime:** Java SE 17
+- **Web Tier:** Jakarta Servlet API 6.0, JSP 3.0, Jakarta JSTL 3.0.1
+- **Database:** MySQL + JDBC (`mysql-connector-j` 9.0.0)
+- **Frontend:** HTML5, CSS3, Vanilla JavaScript (AJAX Fetch polling & HTML5 Canvas 2D charts)
+- **Security:** `PBKDF2WithHmacSHA256` salted hashing, synchronizer CSRF tokens, `<c:out>` XSS escaping, `HttpOnly` session cookies
+- **Build, Server & Testing:** Apache Maven (`maven-war-plugin` 3.4.0), Embedded Apache Tomcat 10.1 (`cargo-maven3-plugin` 1.10.13), JUnit 5 (`junit-jupiter` 5.10.2)
 
-### Use-Case Diagram
-```mermaid
-flowchart LR
-    %% Actors
-    Admin([Admin])
-    Agent([Travel Agent])
-    Traveler([Traveler])
+---
 
-    %% Admin Use Cases
-    Admin --- U1(Manage Users & Roles)
-    Admin --- U2(Approve/Reject Listings)
-    Admin --- U3(Manage System Settings)
-    Admin --- U4(View Booking Statistics)
+## User Roles & Main Functionalities
 
-    %% Agent Use Cases
-    Agent --- U5(Create/Manage Listings)
-    Agent --- U6(Track Bookings)
-    Agent --- U7(Message Travelers)
+### 1. Traveler
+- Register a new Traveler account or sign in (session ID regenerated on login; deactivated accounts blocked).
+- Search approved **Hotels** (by city or title), **Flights** (by origin, destination, and departure date), and **Rental Cars** (by pickup location and car type).
+- Preview total INR stay/rental cost from selected dates and create bookings with availability checks and overlap prevention.
+- View **My Bookings** and cancel active bookings with transactional restoration of rooms, seats, or cars.
+- Create, edit, and delete **Custom Itineraries** with day-wise timed activities, planned expenses, budget tracking, and non-double-counted linked bookings.
+- Message Travel Agents in real time using the AJAX-polled chat panel with unread count badges.
 
-    %% Traveler Use Cases
-    Traveler --- U8(Search & Book Listings)
-    Traveler --- U9(View My Bookings)
-    Traveler --- U10(Manage Itineraries)
-    Traveler --- U7
-```
+### 2. Travel Agent
+- View overview KPIs (total, confirmed, and cancelled bookings; confirmed INR revenue) and Canvas 2D breakdown charts.
+- Submit new **Hotel**, **Flight**, and **Rental Car** listings (created in `PENDING` status for Admin review).
+- Filter, update prices/availability, or delete their own listings.
+- Create, edit, filter, and delete **Travel Packages** bundling owned listings.
+- Filter service bookings, confirm pending bookings or cancel bookings with stock restoration, and reply to Traveler enquiries via live chat.
 
-### Entity-Relationship Diagram
-```mermaid
-erDiagram
-    users {
-        int id PK
-        string name
-        string email UK
-        string password_hash
-        string role "ADMIN, AGENT, TRAVELER"
-        boolean active
-    }
-    settings {
-        int id PK
-        string setting_key
-        string setting_value
-    }
-    listings {
-        int id PK
-        int agent_id FK
-        string type "FLIGHT, HOTEL, CAR"
-        string title
-        decimal price
-        int available_count
-        string status "PENDING, APPROVED, REJECTED"
-    }
-    flight_details {
-        int listing_id PK, FK
-        string origin
-        string destination
-        datetime departure_time
-    }
-    hotel_details {
-        int listing_id PK, FK
-        string city
-    }
-    car_details {
-        int listing_id PK, FK
-        string pickup_city
-        string car_type
-    }
-    bookings {
-        int id PK
-        int traveler_id FK
-        int listing_id FK
-        string status "PENDING, CONFIRMED, CANCELLED"
-        date start_date
-        date end_date
-        datetime booked_at
-    }
-    itineraries {
-        int id PK
-        int traveler_id FK
-        string name
-    }
-    itinerary_items {
-        int itinerary_id PK, FK
-        int booking_id PK, FK
-    }
-    messages {
-        int id PK
-        int sender_id FK
-        int receiver_id FK
-        text content
-        datetime sent_at
-    }
+### 3. Administrator
+- Monitor platform-wide KPIs, revenue charts, pending approval counts, and recent activity feed.
+- Create, edit, assign roles to, activate/deactivate, and delete user accounts (with safeguards preventing self-lockout or removing the last active Admin).
+- Approve, reject, or delete Travel Agent listings, and oversee platform packages and bookings.
+- Configure persistent platform settings in MySQL (such as `max_bookings_per_traveler` and `site_name`).
 
-    users ||--o{ listings : creates
-    users ||--o{ bookings : makes
-    users ||--o{ itineraries : manages
-    users ||--o{ messages : sends
-    users ||--o{ messages : receives
-    listings ||--o| flight_details : has
-    listings ||--o| hotel_details : has
-    listings ||--o| car_details : has
-    listings ||--o{ bookings : "is_booked_in"
-    itineraries ||--o{ itinerary_items : contains
-    bookings ||--o{ itinerary_items : "is_part_of"
-```
+---
 
-### Class Diagram (Users and Listings)
-```mermaid
-classDiagram
-    class User {
-        <<abstract>>
-        -int id
-        -String name
-        -String email
-        -String passwordHash
-        -String role
-        +login()
-        +logout()
-    }
-    class Admin {
-        +manageUsers()
-        +approveListing()
-        +manageSettings()
-    }
-    class TravelAgent {
-        +createListing()
-        +trackBookings()
-        +sendMessage()
-    }
-    class Traveler {
-        +searchListings()
-        +bookListing()
-        +manageItinerary()
-    }
-    
-    User <|-- Admin
-    User <|-- TravelAgent
-    User <|-- Traveler
+## System Architecture
 
-    class Bookable {
-        <<interface>>
-        +book(Traveler traveler) boolean
-        +checkAvailability() boolean
-    }
-
-    class Listing {
-        <<abstract>>
-        -int id
-        -int agentId
-        -String type
-        -String title
-        -double price
-        -int availableCount
-        -String status
-        +calculateTotal() double
-    }
-    class FlightListing {
-        -String origin
-        -String destination
-        -Date departureTime
-    }
-    class HotelListing {
-        -String city
-    }
-    class CarListing {
-        -String pickupCity
-        -String carType
-    }
-
-    Listing <|-- FlightListing
-    Listing <|-- HotelListing
-    Listing <|-- CarListing
-    Listing ..|> Bookable
-```
-
-### Class Diagram (Exceptions)
-```mermaid
-classDiagram
-    class TravelException {
-        <<Exception>>
-    }
-    class NoAvailabilityException {
-        <<Exception>>
-    }
-    class InvalidBookingException {
-        <<Exception>>
-    }
-    class UnauthorizedActionException {
-        <<Exception>>
-    }
-    class DataAccessException {
-        <<Exception>>
-    }
-
-    TravelException <|-- NoAvailabilityException
-    TravelException <|-- InvalidBookingException
-    TravelException <|-- UnauthorizedActionException
-    TravelException <|-- DataAccessException
-```
-
-## 8. Project Structure
 ```text
 src/
 ├── main/
 │   ├── java/com/travel/
-│   │   ├── dao/          - Data Access Objects handling database operations
-│   │   ├── exception/    - Custom domain exceptions
-│   │   ├── filter/       - Servlet filters for role-based authentication
-│   │   ├── model/        - Object-oriented entities and enums
-│   │   ├── service/      - Core business logic and transaction management
-│   │   ├── servlet/      - HTTP request controllers
-│   │   └── util/         - Utility classes (DBConnection, Password hashing)
+│   │   ├── dao/          - JDBC DAOs & generic Repository<T> interface
+│   │   ├── exception/    - Domain exception hierarchy (TravelException and subclasses)
+│   │   ├── filter/       - AuthFilter (RBAC route guard, active-user check, CSRF check, security headers)
+│   │   ├── model/        - Domain entities (User, Listing subclasses, Booking, Itinerary, Message, stats/views)
+│   │   ├── service/      - Business validation, ownership rules, cost calculations, JDBC transactions
+│   │   ├── servlet/      - 19 Jakarta HTTP controllers and JSON messaging endpoints
+│   │   └── util/         - DBConnection, PasswordUtil, CsrfUtil, GenerateHashMain
 │   ├── resources/
-│   │   ├── db/           - Database schema and seed files
-│   │   └── db.properties - Database configuration
+│   │   ├── db/           - schema.sql and seed.sql
+│   │   └── db.properties.example
 │   └── webapp/
-│       ├── admin/        - JSPs for Admin views
-│       ├── agent/        - JSPs for Agent views
-│       ├── css/          - Stylesheets
-│       ├── traveler/     - JSPs for Traveler views
-│       └── WEB-INF/      - Configuration (web.xml) and common JSPs
+│       ├── admin/        - Admin Control Center JSP
+│       ├── agent/        - Travel Agent Dashboard JSP
+│       ├── traveler/     - Traveler Dashboard JSP
+│       ├── css/          - style.css and login.css
+│       ├── images/       - Local travel hero and category images
+│       ├── js/           - app.js (shared dashboard UI & Canvas charts) and chat.js (AJAX polling)
+│       └── WEB-INF/      - web.xml, login/register JSPs, and chat-panel.jsp fragment
 └── test/
-    └── java/com/travel/  - JUnit 5 test classes
+    └── java/com/travel/  - JUnit 5 test suites (models, DAOs, services, utilities)
+
+docs/
+├── Online_Travel_Booking_Platform_Review_2_Report.pdf  - Final demonstration PDF with live screenshots
+├── REVIEW2_REPORT.md                                   - Architecture, database, OOP, and test report
+└── design.md                                           - System requirements and Mermaid design diagrams
 ```
 
-## 9. Java Concepts Used
-| Concept | Classes / Files |
-|---|---|
-| Object-Oriented Programming (OOP) | `User.java`, `Traveler.java`, `Listing.java` |
-| Collections Framework | `ListingDao.java` |
-| Multithreading | `BookingService.java` |
-| JDBC Transactions (Commit/Rollback) | `BookingService.java` |
-| Servlets (Sessions & Role Filter) | `AuthFilter.java`, `LoginServlet.java`, `BookingServlet.java` |
+---
 
-## 10. Database
-The application uses a relational schema.
+## Database Setup
 
-**Tables:** `users`, `settings`, `listings`, `flight_details`, `hotel_details`, `car_details`, `bookings`, `itineraries`, `itinerary_items`, `messages`.
+Schema tables inside `travel_db`:
+`users`, `settings`, `listings`, `flight_details`, `hotel_details`, `car_details`, `bookings`, `itineraries`, `itinerary_items`, `itinerary_activities`, `messages`, `travel_packages`, `travel_package_items`.
 
-**Creation:**
-Execute `schema.sql` to generate the table structure. 
-Execute `seed.sql` to populate initial mock data.
+1. Ensure MySQL is installed and running on `localhost:3306`.
+2. Create a local configuration file by copying the sanitized example:
+   - Copy `src/main/resources/db.properties.example` to `src/main/resources/db.properties`.
+   - Edit `src/main/resources/db.properties` and replace `PUT_PASSWORD_HERE` with your local MySQL password (`db.properties` is excluded by `.gitignore`).
+3. To initialize a fresh database schema and sample records, run:
+   - `src/main/resources/db/schema.sql`
+   - `src/main/resources/db/seed.sql` (replace `REPLACE_WITH_GENERATED_HASH` entries with hashes generated by `GenerateHashMain`, or create new accounts via `/register`).
 
-## 11. Setup and Run
-1. Install JDK 17, Maven, and MySQL.
-2. In your MySQL instance, load the database structure and initial data:
-   - Run `src/main/resources/db/schema.sql`
-   - Run `src/main/resources/db/seed.sql`
-3. Navigate to `src/main/resources/` and copy `db.properties.example` to create a new file named `db.properties`. Enter your own MySQL connection details.
-4. Run the application from the root directory:
-   ```bash
-   mvn clean package cargo:run
+---
+
+## Installation & Running Locally (Windows)
+
+### Prerequisites
+- JDK 17+
+- MySQL Server
+- Apache Maven 3.9+ (or use the local `apache-maven-3.9.6\bin\mvn.cmd` if Maven is not on your `PATH`)
+
+### Steps
+1. **Start MySQL** (if not already running as a Windows service):
+   ```powershell
+   Start-Service MySQL267
    ```
-5. Open your browser and navigate to `http://localhost:8080/travel-booking-platform/login`.
+2. **Compile, run tests, and package the WAR:**
+   ```powershell
+   mvn clean package
+   ```
+3. **Run the embedded Apache Tomcat 10.1 server on port 8080:**
+   ```powershell
+   mvn cargo:run
+   ```
+4. **Open in a browser:**
+   - Default entry (routes to login or active dashboard): `http://localhost:8080/travel-booking-platform/`
+   - Login page: `http://localhost:8080/travel-booking-platform/login`
+   - Traveler registration: `http://localhost:8080/travel-booking-platform/register`
 
-**Note:** The seed users provided in `seed.sql` do not have working passwords. To try each role:
-- Register a new account on the site (new accounts default to Travelers).
-- Promote one account to AGENT and another to ADMIN using an SQL statement in your database:
-  `UPDATE users SET role='AGENT' WHERE email='your_email';`
-  `UPDATE users SET role='ADMIN' WHERE email='another_email';`
+### Helper Command (Password Hash Generator)
+To generate a salted PBKDF2 hash locally for manual SQL inserts:
+```powershell
+mvn compile
+java -cp target\classes com.travel.util.GenerateHashMain "<your-password>"
+```
 
-## 12. How to Demo
-1. Log in as an Agent. Add a new hotel (it will appear as PENDING).
-2. Log out and log in as an Admin. Approve the new hotel listing.
-3. Log out and log in as a Traveler. Search for the hotel, click book, and view the confirmed booking.
+---
 
-## 13. Tests
-Run the JUnit 5 test suite using Maven:
-```bash
+## Testing
+
+All automated tests run with JUnit 5 (`maven-surefire-plugin`) against the configured database/test data:
+```powershell
 mvn test
 ```
-The tests cover DAOs checking database retrieval correctness, and Services checking business logic.
 
-## 14. Review 1 Marking Criteria Mapping
-| Marking Criterion | Satisfying Files / Classes |
-|---|---|
-| Problem Understanding and Solution Design | `User.java`, `Listing.java`, `docs/design.md` |
-| Core Java Concepts | `Traveler.java`, `BookingService.java`, `ListingDao.java` |
-| Database Integration | `BookingService.java`, `ListingDao.java`, `DBConnection.java` |
-| Servlets and Web Integration | `LoginServlet.java`, `AuthFilter.java`, `LogoutServlet.java` |
+---
 
-## 15. Planned Next (Review 2)
-- flights
-- cars
-- itineraries
-- messaging
-- full dashboards
-- more tests
-- extra feature
+## Visual Documentation
+
+Live application screenshots across Login, Registration, Traveler, Travel Agent, and Admin modules—along with the architecture and ER diagrams—are included in [Online_Travel_Booking_Platform_Review_2_Report.pdf](docs/Online_Travel_Booking_Platform_Review_2_Report.pdf).
+
+---
+
+## Known Limitations
+
+- **Simulated Payment & Email Notification:** Total booking costs in INR are calculated and saved in MySQL, and confirmation notifications execute asynchronously on a daemon thread log rather than integrating live payment gateways or an SMTP mail server.
+- **Direct Package Checkout:** Travel Agents create and manage bundled `travel_packages` and Administrators monitor them, while Travelers book individual approved Hotels, Flights, and Rental Cars and organize them inside Custom Itineraries.
+- **Database Credential Scope:** Local execution requires manually creating `src/main/resources/db.properties` from `src/main/resources/db.properties.example` so credentials are never committed to Git.
